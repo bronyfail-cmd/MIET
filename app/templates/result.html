@@ -4,6 +4,9 @@
 <section class="card">
   <h1>Портрет личности — {{ portrait.person.name }}</h1>
   <p class="muted">Группа {{ portrait.person.group }}</p>
+  {% if portrait.summary.total %}
+    <p><strong>Общий балл по всем методикам: {{ portrait.summary.total.score|num }} / {{ portrait.summary.total.max_score|num }} ({{ (portrait.summary.total.percent * 100)|round|int }}%)</strong></p>
+  {% endif %}
   {% for s in portrait.sections %}
     <h2>{{ s.title or s.method_id }} · {{ s.status }}</h2>
     {% if s.status in ('ok', 'incomplete') %}

@@ -288,10 +288,19 @@ def finish_attempt(attempt, sv):
         "UPDATE attempts SET status = 'finished', finished_at = datetime('now'), portrait = ? WHERE id = ?",
         (json.dumps(portrait, ensure_ascii=False), attempt["id"]))
     db.commit()
-    return redirect(url_for("web.result", attempt_id=attempt["id"]))
+    return redirect(url_for("web.thanks", attempt_id=attempt["id"]))
 
 
 # ---------- результаты ----------
+@bp.route("/thanks/<int:attempt_id>")
+@login_required
+def thanks(attempt_id):
+    attempt = get_attempt(attempt_id)
+    if attempt["user_id"] != g.user["id"]:
+        abort(403)
+    return render_template("thanks.html", attempt=attempt)
+
+
 def portrait_of(attempt):
     if attempt["status"] != "finished" or not attempt["portrait"]:
         abort(404)

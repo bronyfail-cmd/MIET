@@ -41,6 +41,15 @@ def test_portrait_contains_all_methods_no_dupes():
     json.dumps(portrait)
 
 
+def test_total_score():
+    answers = {mid: {q["id"]: q["options"][0]["value"] for q in m.questions()}
+               for mid, m in METHODS.items()}
+    portrait = collect_from_methods(METHODS, answers)
+    total = portrait["summary"]["total"]
+    assert total["score"] == sum(s["score"] for s in portrait["sections"])
+    assert total["max_score"] == sum(s["max_score"] for s in portrait["sections"])
+
+
 def test_missing_and_invalid_are_reported():
     c = Collector()
     c.submit(good("a"))

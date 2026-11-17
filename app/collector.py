@@ -11,6 +11,17 @@ from datetime import datetime, timezone
 from .methods.base import RESULT_FIELDS
 
 
+def total_summary(sections):
+    scored = [s for s in sections if s.get("status") in ("ok", "incomplete")]
+    score = sum(s.get("score", 0) for s in scored)
+    max_score = sum(s.get("max_score", 0) for s in scored)
+    return {
+        "score": score,
+        "max_score": max_score,
+        "percent": round(score / max_score, 4) if max_score > 0 else 0.0,
+    }
+
+
 def check_result_format(result):
     """Возвращает список проблем формата (пустой — результат корректен)."""
     if not isinstance(result, dict):
@@ -80,6 +91,7 @@ class Collector:
                 "incomplete": sum(1 for s in sections if s.get("status") == "incomplete"),
                 "missing": missing,
                 "invalid": invalid,
+                "total": total_summary(sections),
             },
         }
 
@@ -98,4 +110,6 @@ def collect_from_methods(methods, grouped_answers, person=None):
         except Exception as exc:
             result = {"method_id": method_id, "error": str(exc)}
         collector.submit(result, team=f"block:{method_id}", elapsed=time.perf_counter() - started)
-    return collector.build_portrait(list(grouped_answers), person=person)
+    portrait = collector.build_portrait(list(grouped_answers), person=person)
+    portrait["summary"]["total"] = total_summary(portrait["sections"])
+    return portrait

@@ -67,6 +67,15 @@ def test_full_pass_creates_result(client, app):
     assert csv_data.count("\n") >= len(app.methods) + 1
 
 
+def test_thanks_after_finish(client, app):
+    register_and_login(client)
+    aid = complete_survey(client, app)
+    r = client.get(f"/thanks/{aid}")
+    assert r.status_code == 200
+    assert "Спасибо за участие".encode() in r.data
+    assert client.get(f"/result/{aid}").status_code == 200
+
+
 def test_skip_and_back_and_resume(client, app):
     """Программный пропуск вопроса работает корректно."""
     register_and_login(client)

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Спасибо за участие!{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Спасибо за участие!</h1>
+  <p>Тестирование завершено. Ваши результаты сохранены.</p>
+  <a class="btn" href="{{ url_for('web.result', attempt_id=attempt.id) }}">Посмотреть результаты</a>
+</section>
+{% endblock %}
