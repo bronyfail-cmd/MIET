@@ -17,8 +17,11 @@ def complete_survey(client, app, answer_for=None):
         csrf = re.search(r'name="_csrf" value="([^"]+)"', html).group(1)
         qid = re.search(r'name="question_id" value="([^"]+)"', html).group(1)
         opts = [int(v) for v in re.findall(r'name="value" value="(-?\d+)"', html)]
-        q = {"options": [{"value": v} for v in opts]}
-        value = answer_for(q) if answer_for else opts[0]
+        if opts:
+            q = {"options": [{"value": v} for v in opts]}
+            value = answer_for(q) if answer_for else opts[0]
+        else:
+            value = ""
         action = "finish" if 'value="finish"' in html else "next"
         rv = client.post(f"/survey/{aid}",
                          data={"_csrf": csrf, "question_id": qid,

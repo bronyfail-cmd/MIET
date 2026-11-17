@@ -46,11 +46,14 @@ def validate(methods, load_errors=(), expected_ids=None, min_methods=1):
         for q in questions:
             if not q.get("text", "").strip():
                 issues.append(_issue("error", mid, "integrity", f"пустой текст вопроса {q['id']}"))
-            if len(q.get("options", [])) < 2:
+            if method.kind != "open" and len(q.get("options", [])) < 2:
                 issues.append(_issue("error", mid, "integrity", f"у вопроса {q['id']} меньше двух вариантов ответа"))
 
         for problem in method.check_keys():
             issues.append(_issue("error", mid, "keys", problem))
+
+        if method.kind == "open":
+            _check_open(mid, method, issues)
 
         _check_scoring(mid, method, questions, issues)
 
@@ -64,10 +67,52 @@ def validate(methods, load_errors=(), expected_ids=None, min_methods=1):
     }
 
 
+def _check_open(mid, method, issues):
+    covered = []
+    for meta in method._categories.values():
+        covered.extend(meta.get("questions", []))
+    expected = [item["n"] for item in method._items]
+    if sorted(covered) != sorted(expected) or len(covered) != len(set(covered)):
+        issues.append(_issue("error", mid, "categories",
+                             "категории должны покрывать все задания ровно один раз"))
+
+    for item in method._items:
+        parts = item.get("parts") or []
+        if not parts:
+            issues.append(_issue("error", mid, "open", f"у задания {item['n']} нет parts"))
+            continue
+        if "correct" in item:
+            issues.append(_issue("error", mid, "open", f"у задания {item['n']} недопустимо поле correct"))
+        total = 0
+        for i, part in enumerate(parts, 1):
+            answer_keywords = part.get("answer_keywords")
+            if not isinstance(answer_keywords, list) or not answer_keywords:
+                issues.append(_issue("error", mid, "open",
+                                     f"задание {item['n']}, part {i}: answer_keywords должен быть непустым списком"))
+            just_keywords = part.get("just_keywords")
+            if not isinstance(just_keywords, list):
+                issues.append(_issue("error", mid, "open",
+                                     f"задание {item['n']}, part {i}: just_keywords должен быть списком"))
+            answer_points = part.get("answer_points")
+            just_points = part.get("just_points")
+            if not isinstance(answer_points, int) or answer_points < 0:
+                issues.append(_issue("error", mid, "open",
+                                     f"задание {item['n']}, part {i}: answer_points должен быть целым >= 0"))
+                answer_points = 0
+            if not isinstance(just_points, int) or just_points < 0:
+                issues.append(_issue("error", mid, "open",
+                                     f"задание {item['n']}, part {i}: just_points должен быть целым >= 0"))
+                just_points = 0
+            total += answer_points + just_points
+        if total != item.get("max"):
+            issues.append(_issue("error", mid, "open",
+                                 f"задание {item['n']}: сумма баллов {total} != max {item.get('max')}"))
+
+
 def _check_scoring(mid, method, questions, issues):
     """Пробный прогон: все минимальные, все максимальные ответы, все пропуски."""
     def answers_with(pick):
-        return {q["id"]: pick(q["options"]) for q in questions}
+        return {q["id"]: pick(q["options"]) if q.get("options") else "" for q in questions}
 
     probes = {
         "min": answers_with(lambda o: min(x["value"] for x in o)),

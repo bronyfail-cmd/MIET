@@ -32,7 +32,8 @@ def test_format_checks():
 
 
 def test_portrait_contains_all_methods_no_dupes():
-    answers = {mid: {q["id"]: q["options"][0]["value"] for q in m.questions()}
+    answers = {mid: {q["id"]: (q["options"][0]["value"] if q["options"] else "")
+                     for q in m.questions()}
                for mid, m in METHODS.items()}
     portrait = collect_from_methods(METHODS, answers)
     ids = [s["method_id"] for s in portrait["sections"]]
@@ -42,7 +43,8 @@ def test_portrait_contains_all_methods_no_dupes():
 
 
 def test_total_score():
-    answers = {mid: {q["id"]: q["options"][0]["value"] for q in m.questions()}
+    answers = {mid: {q["id"]: (q["options"][0]["value"] if q["options"] else "")
+                     for q in m.questions()}
                for mid, m in METHODS.items()}
     portrait = collect_from_methods(METHODS, answers)
     total = portrait["summary"]["total"]

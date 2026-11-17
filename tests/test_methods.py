@@ -13,7 +13,7 @@ def methods():
 
 
 def all_answers(method, pick):
-    return {q["id"]: pick(q["options"]) for q in method.questions()}
+    return {q["id"]: (pick(q["options"]) if q["options"] else "") for q in method.questions()}
 
 
 def first_of_kind(methods, kind):
@@ -33,11 +33,13 @@ def test_questions_contract(methods):
     for mid, m in methods.items():
         for q in m.questions():
             assert q["id"] and q["text"].strip()
-            assert q["type"] in ("scale", "choice")
+            assert q["type"] in ("scale", "choice", "open")
             values = [o["value"] for o in q["options"]]
             assert len(values) == len(set(values))
             for o in q["options"]:
                 assert isinstance(o["label"], str) and o["label"] != ""
+            if q["type"] == "open":
+                assert q["parts"]
 
 
 def test_score_invariants_for_every_method(methods):
@@ -47,6 +49,25 @@ def test_score_invariants_for_every_method(methods):
         assert 0 <= res["score"] <= res["max_score"]
         assert 0.0 <= res["percent"] <= 1.0
         assert res["level"] in {l["name"] for l in m._levels}
+
+
+def test_open_keyword_scoring(methods):
+    m = methods.get("logical_reasoning")
+    assert m is not None and m.kind == "open"
+    answers = {}
+    for item in m._items:
+        words = []
+        for part in item["parts"]:
+            words.extend(part.get("answer_keywords", []))
+            words.extend(part.get("just_keywords", []))
+        answers[m.qid(item["n"])] = " ".join(words)
+    res = m.score(answers)
+    assert res["score"] == 46
+    assert res["max_score"] == 46
+    assert res["subscales"]
+    assert all(s["formation"] == "сформирована" for s in res["subscales"].values())
+    empty = {m.qid(item["n"]): "" for item in m._items}
+    assert m.score(empty)["score"] == 0
 
 
 def test_choice_all_correct_is_max_score(methods):

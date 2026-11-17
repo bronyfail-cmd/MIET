@@ -220,13 +220,19 @@ def survey(attempt_id):
         action = request.form.get("action", "next")
         qid = request.form.get("question_id", "")
         raw = request.form.get("value", "")
+        current = sv.current()
+        is_open = bool(current and current.get("type") == "open")
         try:
-            if action in ("next", "finish") and raw != "":
-                sv.answer(qid, int(raw))
-                save_answer(attempt_id, sv, qid, int(raw))
-            elif action in ("next", "finish") and raw == "" and qid not in sv.answers:
-                flash("Выберите один из вариантов ответа.", "error")
-                return redirect(url_for("web.survey", attempt_id=attempt_id))
+            if action in ("next", "finish"):
+                if is_open:
+                    sv.answer(qid, raw)
+                    save_answer(attempt_id, sv, qid, raw)
+                elif raw != "":
+                    sv.answer(qid, int(raw))
+                    save_answer(attempt_id, sv, qid, int(raw))
+                elif qid not in sv.answers:
+                    flash("Выберите один из вариантов ответа.", "error")
+                    return redirect(url_for("web.survey", attempt_id=attempt_id))
         except (ValueError, KeyError):
             flash("Некорректный ответ.", "error")
             return redirect(url_for("web.survey", attempt_id=attempt_id))
@@ -264,10 +270,12 @@ def survey(attempt_id):
         return redirect(url_for("web.survey", attempt_id=attempt_id))
 
     question = sv.current()
+    method = current_app.methods[question["method_id"]]
     return render_template("survey.html", attempt=attempt, q=question,
                            current_answer=sv.answers.get(question["id"]),
                            progress=sv.progress(), is_last=sv.is_last(),
-                           position=sv.position, total=sv.total, block_errors=sv.errors)
+                           position=sv.position, total=sv.total, block_errors=sv.errors,
+                           method_num=method.num, method_title=method.title)
 
 
 def finish_attempt(attempt, sv):

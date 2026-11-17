@@ -37,6 +37,7 @@ class Methodology:
     def __init__(self, spec):
         self.spec = spec
         self.id = spec["id"]
+        self.num = int(spec.get("num", 0))
         self.title = spec["title"]
         self.kind = spec.get("kind", "scale")
         self.description = spec.get("description", "")
@@ -46,14 +47,20 @@ class Methodology:
         self._subscales = spec.get("subscales", {})
         self._interpretations = spec.get("interpretations", {})
         self._scale = spec.get("scale", {"min": 1, "max": 5, "labels": {}})
+        self._categories = spec.get("categories", {})
         if self.kind == "ipsative" and (not self._subscales or not self._interpretations):
             raise MethodologyError("для ipsative нужны subscales и interpretations")
+        if self.kind == "open" and (not self._items or not self._categories
+                                    or any(not item.get("parts") for item in self._items)):
+            raise MethodologyError("для open нужны questions, parts и categories")
 
     # ---------- вопросы ----------
     def qid(self, n):
         return f"{self.id}.{n}"
 
     def options_for(self, item):
+        if self.kind == "open":
+            return []
         if self.kind in ("choice", "ipsative"):
             out = []
             for i, opt in enumerate(item["options"]):
@@ -76,18 +83,23 @@ class Methodology:
             lab = disp.get(str(v)) or labels.get(str(v), str(v))
             if str(lab).isdigit() or (str(lab).startswith('-') and str(lab)[1:].isdigit()):
                 lab = str(v)
+            lab = re.sub(r"\s*\(-?\d+\)\s*", " ", lab).strip()
             out.append({"value": v, "label": lab})
         return out
 
     def questions(self):
         out = []
         for item in self._items:
-            out.append({
+            qtype = "open" if self.kind == "open" else ("choice" if self.kind == "choice" else "scale")
+            question = {
                 "id": self.qid(item["n"]),
                 "text": item["text"],
-                "type": "choice" if self.kind == "choice" else "scale",
+                "type": qtype,
                 "options": self.options_for(item),
-            })
+            }
+            if self.kind == "open":
+                question["parts"] = item["parts"]
+            out.append(question)
         return out
 
     def check_keys(self):
@@ -141,6 +153,80 @@ class Methodology:
             if percent <= level["upto"]:
                 return level
         return self._levels[-1]
+
+    def _score_open(self, answers):
+        total = 0.0
+        max_total = 0.0
+        skipped = []
+        answered = 0
+        categories = {}
+        for key, meta in self._categories.items():
+            categories[key] = {
+                "answer_score": 0, "answer_max": 0,
+                "just_score": 0, "just_max": 0, "max": 0,
+            }
+            for item in self._items:
+                if item["n"] not in meta.get("questions", []):
+                    continue
+                categories[key]["max"] += item["max"]
+                for part in item["parts"]:
+                    categories[key]["answer_max"] += part.get("answer_points", 0)
+                    categories[key]["just_max"] += part.get("just_points", 0)
+
+        for item in self._items:
+            qid = self.qid(item["n"])
+            text = answers.get(qid)
+            if text is None:
+                skipped.append(qid)
+                continue
+            answered += 1
+            text = str(text).lower()
+            category = categories[str(item["category"])]
+            for part in item["parts"]:
+                if any(k.lower() in text for k in part.get("answer_keywords", [])):
+                    points = part.get("answer_points", 0)
+                    total += points
+                    category["answer_score"] += points
+                if any(k.lower() in text for k in part.get("just_keywords", [])):
+                    points = part.get("just_points", 0)
+                    total += points
+                    category["just_score"] += points
+            max_total += item["max"]
+
+        subscales = {}
+        for key, meta in self._categories.items():
+            category = categories[key]
+            if (category["answer_score"] >= category["answer_max"]
+                    and category["just_score"] >= category["just_max"]):
+                formation = "сформирована"
+            elif category["answer_score"] > 0:
+                formation = "частично"
+            else:
+                formation = "несформирована"
+            score = category["answer_score"] + category["just_score"]
+            subscales[meta["title"]] = {
+                "score": score,
+                "max": category["max"],
+                "percent": round(score / category["max"], 4) if category["max"] else 0.0,
+                "formation": formation,
+            }
+
+        percent = round(total / max_total, 4) if max_total else 0.0
+        too_many_skips = len(skipped) > MAX_SKIPPED_SHARE * len(self._items)
+        level = self.level_for(percent)
+        return {
+            "method_id": self.id,
+            "title": self.title,
+            "score": total,
+            "max_score": max_total,
+            "percent": percent,
+            "level": level["name"],
+            "interpretation": level["text"] if answered else "Нет ответов — вывод невозможен.",
+            "subscales": subscales,
+            "answered": answered,
+            "skipped": skipped,
+            "status": "incomplete" if too_many_skips or not answered else "ok",
+        }
 
     def _score_ipsative(self, answers):
         total_n = len(self._items)
@@ -198,6 +284,8 @@ class Methodology:
 
     def score(self, answers):
         """answers: {question_id: int | None}. None или отсутствие ключа = пропуск."""
+        if self.kind == "open":
+            return self._score_open(answers)
         if self.kind == "ipsative":
             return self._score_ipsative(answers)
         total = 0.0

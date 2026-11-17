@@ -4,16 +4,21 @@
 <section class="card">
   <div class="progress"><div style="width: {{ progress.percent }}%"></div></div>
   <p class="muted">Вопрос {{ position + 1 }} из {{ total }} · отвечено {{ progress.done }}</p>
+  <p class="muted">Методика {{ method_num }} из 20.</p>
   {% if block_errors %}<div class="flash error">Часть блоков временно недоступна.</div>{% endif %}
   <h2>{{ q.text }}</h2>
   <form method="post">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="question_id" value="{{ q.id }}">
-    <div class="options">
-      {% for o in q.options %}
-      <label class="opt"><input type="radio" name="value" value="{{ o.value }}" {% if current_answer == o.value %}checked{% endif %}> {{ o.label }}</label>
-      {% endfor %}
-    </div>
+    {% if q.type == "open" %}
+      <textarea name="value" rows="4" placeholder="Ответ и обоснование">{{ current_answer or "" }}</textarea>
+    {% else %}
+      <div class="options">
+        {% for o in q.options %}
+        <label class="opt"><input type="radio" name="value" value="{{ o.value }}" {% if current_answer == o.value %}checked{% endif %}> {{ o.label }}</label>
+        {% endfor %}
+      </div>
+    {% endif %}
     <div class="actions">
       <button class="btn ghost" name="action" value="prev" formnovalidate {% if position == 0 %}disabled{% endif %}>Назад</button>
       {% if is_last %}

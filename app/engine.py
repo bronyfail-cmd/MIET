@@ -65,6 +65,9 @@ class Survey:
     def answer(self, qid, value):
         """Принять ответ. Значение проверяется по вариантам вопроса."""
         question = self._find(qid)
+        if question.get("type") == "open":
+            self.answers[qid] = value
+            return
         allowed = {o["value"] for o in question["options"]}
         if value not in allowed:
             raise ValueError(f"недопустимый ответ {value!r} на вопрос {qid}")
