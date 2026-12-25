@@ -41,6 +41,7 @@ class Methodology:
         self.title = spec["title"]
         self.kind = spec.get("kind", "scale")
         self.description = spec.get("description", "")
+        self.instruction = spec.get("instruction", "")
         self.demo = bool(spec.get("demo", False))
         self._items = spec["questions"]
         self._levels = spec["levels"]

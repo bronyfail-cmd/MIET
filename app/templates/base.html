@@ -14,7 +14,6 @@
       <a href="{{ url_for('web.cabinet') }}">Кабинет</a>
       {% if g.user['role'] == 'teacher' %}
         <a href="{{ url_for('web.admin') }}">Результаты</a>
-        <a href="{{ url_for('web.admin_validate') }}">Валидатор</a>
       {% endif %}
       <form method="post" action="{{ url_for('web.logout') }}" class="inline">
         <input type="hidden" name="_csrf" value="{{ csrf_token }}">

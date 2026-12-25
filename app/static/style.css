@@ -29,4 +29,9 @@ th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line);
 .badge { font-size:12px; padding:2px 10px; border-radius:99px; background:#dbeafe; vertical-align:middle; }
 .badge.warn { background:#fef3c7; }
 .filters { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; align-items:end; }
+.check-list { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:6px 16px; margin:12px 0; }
+.check-list label { display:flex; align-items:center; gap:8px; margin:0; color:var(--ink); font-size:15px; }
+.check-list input { width:auto; margin:0; }
+.pre { white-space:pre-wrap; }
+.nowrap { white-space:nowrap; }
 @media (max-width:600px) { .card { padding:16px; } }

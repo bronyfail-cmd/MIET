@@ -46,8 +46,16 @@ CREATE TABLE IF NOT EXISTS results (
     PRIMARY KEY (attempt_id, method_id)
 );
 
+CREATE TABLE IF NOT EXISTS method_assignments (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    method_id TEXT NOT NULL,
+    assigned_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, method_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_attempts_user ON attempts(user_id);
 CREATE INDEX IF NOT EXISTS idx_results_method ON results(method_id, level);
+CREATE INDEX IF NOT EXISTS idx_assignments_user ON method_assignments(user_id);
 """
 
 

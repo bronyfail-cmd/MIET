@@ -1,6 +1,34 @@
 {% extends "base.html" %}
 {% block title %}Результаты студентов{% endblock %}
 {% block content %}
+<section class="card" id="assign">
+  <h1>Назначение методик</h1>
+  <p class="muted">Выберите студента и отметьте методики, которые он должен пройти. Если не отметить ни одной — студент проходит все методики.</p>
+  <form method="get" class="filters">
+    <label>Студент
+      <select name="student">
+        <option value="">— выберите студента —</option>
+        {% for s in students %}
+        <option value="{{ s['id'] }}" {% if selected_student and selected_student['id'] == s['id'] %}selected{% endif %}>{{ s['full_name'] }} ({{ s['email'] }}){% if assignment_counts.get(s['id']) %} · назначено: {{ assignment_counts[s['id']] }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="btn">Выбрать</button>
+  </form>
+  {% if selected_student %}
+  <form method="post" action="{{ url_for('web.admin_assign') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="user_id" value="{{ selected_student['id'] }}">
+    <p><b>{{ selected_student['full_name'] }}</b>{% if selected_student['study_group'] %}, {{ selected_student['study_group'] }}{% endif %} — {{ selected_student['email'] }}</p>
+    <div class="check-list">
+      {% for mid, m in ordered_methods %}
+      <label><input type="checkbox" name="method_ids" value="{{ mid }}" {% if mid in assigned %}checked{% endif %}> {{ m.num }}. {{ m.title }}</label>
+      {% endfor %}
+    </div>
+    <button class="btn">Сохранить назначение</button>
+  </form>
+  {% endif %}
+</section>
 <section class="card">
   <h1>Результаты студентов</h1>
   <form method="get" class="filters">
@@ -23,6 +51,12 @@
       </select></label>
     <label>С <input type="date" name="date_from" value="{{ args.get('date_from', '') }}"></label>
     <label>По <input type="date" name="date_to" value="{{ args.get('date_to', '') }}"></label>
+    <label>Сортировка
+      <select name="sort">
+        <option value="new" {% if args.get('sort', 'new') == 'new' %}selected{% endif %}>сначала новые</option>
+        <option value="old" {% if args.get('sort') == 'old' %}selected{% endif %}>сначала старые</option>
+        <option value="name" {% if args.get('sort') == 'name' %}selected{% endif %}>по ФИО</option>
+      </select></label>
     <button class="btn">Применить</button>
     <a class="btn ghost" href="{{ url_for('web.admin_export', **args) }}">Экспорт CSV</a>
     <a class="btn ghost" href="{{ url_for('web.admin_export_matrix', **args) }}">Матрица SPSS</a>
@@ -35,7 +69,7 @@
       <td>{{ r['full_name'] }}</td><td>{{ r['study_group'] }}</td><td>{{ r['title'] }}</td>
       <td>{% if r['score'] is not none %}{{ r['score']|num }} / {{ r['max_score']|num }}{% endif %}</td>
       <td>{{ r['level'] or '' }}</td><td>{{ r['status'] }}</td><td>{{ r['finished_at'] }}</td>
-      <td><a href="{{ url_for('web.result', attempt_id=r['attempt_id']) }}">Портрет</a></td>
+      <td class="nowrap"><a href="{{ url_for('web.result', attempt_id=r['attempt_id']) }}">Портрет</a> · <a href="{{ url_for('web.admin_answers', attempt_id=r['attempt_id']) }}">Ответы</a></td>
     </tr>
     {% endfor %}
   </table>

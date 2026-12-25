@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Ответы студента{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Ответы: {{ attempt['full_name'] }}</h1>
+  <p class="muted">
+    {{ attempt['email'] }}{% if attempt['study_group'] %} · группа {{ attempt['study_group'] }}{% endif %}
+    · попытка №{{ attempt['id'] }}
+    · {{ 'завершена' if attempt['status'] == 'finished' else 'в процессе' }}
+  </p>
+  <p>
+    <a href="{{ url_for('web.admin') }}">← Назад к результатам</a>
+    {% if attempt['status'] == 'finished' %} · <a href="{{ url_for('web.result', attempt_id=attempt['id']) }}">Портрет</a>{% endif %}
+  </p>
+  {% if methods_answers %}
+    {% for m in methods_answers %}
+    <h2>{{ m.num }}. {{ m.title }}</h2>
+    <table>
+      <tr><th>Вопрос</th><th>Ответ</th></tr>
+      {% for q in m.questions %}
+      <tr>
+        <td>{{ q.text }}</td>
+        <td{% if q.type == 'open' %} class="pre"{% endif %}>{{ q.answer }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% endfor %}
+  {% else %}
+    <p class="muted">Ответов пока нет.</p>
+  {% endif %}
+</section>
+{% endblock %}

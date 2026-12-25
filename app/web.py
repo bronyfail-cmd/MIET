@@ -60,6 +60,21 @@ def method_order():
     return current_app.config["METHOD_ORDER"] or list(current_app.methods)
 
 
+def assigned_methods(user_id):
+    rows = get_db().execute(
+        "SELECT method_id FROM method_assignments WHERE user_id = ?", (user_id,)).fetchall()
+    return {r["method_id"] for r in rows}
+
+
+def method_order_for_user(user_id):
+    order = method_order()
+    assigned = assigned_methods(user_id)
+    if not assigned:
+        return order
+    selected = [mid for mid in order if mid in assigned]
+    return selected or order
+
+
 def get_attempt(attempt_id):
     """Попытка доступна владельцу и преподавателю."""
     row = get_db().execute("SELECT * FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
@@ -73,7 +88,7 @@ def get_attempt(attempt_id):
 def load_survey(attempt):
     rows = get_db().execute(
         "SELECT question_id, value FROM answers WHERE attempt_id = ?", (attempt["id"],)).fetchall()
-    return Survey(current_app.methods, method_order(),
+    return Survey(current_app.methods, method_order_for_user(attempt["user_id"]),
                   answers={r["question_id"]: r["value"] for r in rows},
                   position=attempt["position"])
 
@@ -163,7 +178,10 @@ def logout():
 def cabinet():
     attempts = get_db().execute(
         "SELECT * FROM attempts WHERE user_id = ? ORDER BY id DESC", (g.user["id"],)).fetchall()
-    return render_template("cabinet.html", attempts=attempts, methods=current_app.methods)
+    order = method_order_for_user(g.user["id"])
+    methods = [current_app.methods[mid] for mid in order if mid in current_app.methods]
+    return render_template("cabinet.html", attempts=attempts, methods=methods,
+                           is_assigned=bool(assigned_methods(g.user["id"])))
 
 
 @bp.route("/survey/start", methods=("POST",))
@@ -216,8 +234,18 @@ def survey(attempt_id):
         return render_template("error.html", message="Нет доступных вопросов: ни один блок не ответил.",
                                errors=sv.errors), 503
 
+    question = sv.current()
+    is_block_start = (sv.position > 0
+                      and sv.flow[sv.position - 1]["method_id"] != question["method_id"])
+    instr_key = f"{attempt_id}:{sv.position}"
+    seen_instr = list(session.get("seen_instructions", []))
+
     if request.method == "POST":
         action = request.form.get("action", "next")
+        if action == "start_method":
+            if is_block_start and instr_key not in seen_instr:
+                session["seen_instructions"] = seen_instr + [instr_key]
+            return redirect(url_for("web.survey", attempt_id=attempt_id))
         qid = request.form.get("question_id", "")
         raw = request.form.get("value", "")
         current = sv.current()
@@ -269,13 +297,15 @@ def survey(attempt_id):
         db.commit()
         return redirect(url_for("web.survey", attempt_id=attempt_id))
 
-    question = sv.current()
+    if is_block_start and instr_key not in seen_instr:
+        return render_template("instruction.html", attempt_id=attempt_id,
+                               block_instruction=True)
     method = current_app.methods[question["method_id"]]
     return render_template("survey.html", attempt=attempt, q=question,
                            current_answer=sv.answers.get(question["id"]),
                            progress=sv.progress(), is_last=sv.is_last(),
                            position=sv.position, total=sv.total, block_errors=sv.errors,
-                           method_num=method.num, method_title=method.title)
+                           method_num=method.num)
 
 
 def finish_attempt(attempt, sv):
@@ -381,18 +411,125 @@ def filtered_results(args):
     if args.get("date_to"):
         sql += " AND date(a.finished_at) <= date(?)"
         params.append(args["date_to"])
-    sql += " ORDER BY a.finished_at DESC, r.method_id"
+    sort = args.get("sort", "new")
+    if sort == "old":
+        sql += " ORDER BY a.finished_at ASC, r.method_id"
+    elif sort == "name":
+        sql += " ORDER BY u.full_name COLLATE NOCASE, a.finished_at DESC, r.method_id"
+    else:
+        sql += " ORDER BY a.finished_at DESC, r.method_id"
     return get_db().execute(sql, params).fetchall()
 
 
 @bp.route("/admin")
 @teacher_required
 def admin():
+    db = get_db()
     rows = filtered_results(request.args)
-    groups = [r[0] for r in get_db().execute(
+    groups = [r[0] for r in db.execute(
         "SELECT DISTINCT study_group FROM users WHERE study_group != '' ORDER BY 1")]
+    students = db.execute(
+        "SELECT id, email, full_name, study_group FROM users "
+        "WHERE role = 'student' ORDER BY full_name, email").fetchall()
+    student_id = request.args.get("student", type=int)
+    selected_student = next((s for s in students if s["id"] == student_id), None)
+    assigned = assigned_methods(selected_student["id"]) if selected_student else set()
+    assignment_counts = {r["user_id"]: r["cnt"] for r in db.execute(
+        "SELECT user_id, COUNT(*) AS cnt FROM method_assignments GROUP BY user_id")}
+    ordered_methods = [(mid, current_app.methods[mid])
+                       for mid in method_order() if mid in current_app.methods]
     return render_template("admin.html", rows=rows, groups=groups,
-                           methods=current_app.methods, args=request.args)
+                           methods=current_app.methods, args=request.args,
+                           students=students, selected_student=selected_student,
+                           assigned=assigned, assignment_counts=assignment_counts,
+                           ordered_methods=ordered_methods)
+
+
+@bp.route("/admin/assign", methods=("POST",))
+@teacher_required
+def admin_assign():
+    db = get_db()
+    user_id = request.form.get("user_id", type=int)
+    student = db.execute(
+        "SELECT id FROM users WHERE id = ? AND role = 'student'", (user_id,)).fetchone()
+    if student is None:
+        flash("Студент не найден.", "error")
+        return redirect(url_for("web.admin"))
+    wanted = set(request.form.getlist("method_ids"))
+    selected = [mid for mid in method_order()
+                if mid in current_app.methods and mid in wanted]
+    old_assigned = assigned_methods(user_id)
+    db.execute("DELETE FROM method_assignments WHERE user_id = ?", (user_id,))
+    for mid in selected:
+        db.execute("INSERT INTO method_assignments (user_id, method_id) VALUES (?, ?)",
+                   (user_id, mid))
+    reset_attempts = 0
+    if old_assigned != set(selected):
+        open_attempts = db.execute(
+            "SELECT id FROM attempts WHERE user_id = ? AND status = 'in_progress'",
+            (user_id,)).fetchall()
+        if open_attempts:
+            db.execute(
+                "DELETE FROM answers WHERE attempt_id IN "
+                "(SELECT id FROM attempts WHERE user_id = ? AND status = 'in_progress')",
+                (user_id,))
+            db.execute(
+                "UPDATE attempts SET position = 0 "
+                "WHERE user_id = ? AND status = 'in_progress'", (user_id,))
+            reset_attempts = len(open_attempts)
+    db.commit()
+    if selected:
+        message = f"Сохранено назначение: методик {len(selected)}."
+    else:
+        message = "Назначение снято: студент проходит все методики."
+    if reset_attempts:
+        message += " Незавершённая попытка начнётся заново."
+    flash(message, "ok")
+    return redirect(url_for("web.admin", student=user_id))
+
+
+@bp.route("/admin/answers/<int:attempt_id>")
+@teacher_required
+def admin_answers(attempt_id):
+    db = get_db()
+    attempt = db.execute(
+        "SELECT a.*, u.full_name, u.study_group, u.email FROM attempts a "
+        "JOIN users u ON u.id = a.user_id WHERE a.id = ?", (attempt_id,)).fetchone()
+    if attempt is None:
+        abort(404)
+    rows = db.execute(
+        "SELECT question_id, method_id, value FROM answers WHERE attempt_id = ?",
+        (attempt_id,)).fetchall()
+    answers_by_method = {}
+    for r in rows:
+        answers_by_method.setdefault(r["method_id"], {})[r["question_id"]] = r["value"]
+
+    order = [mid for mid in method_order() if mid in answers_by_method]
+    order += sorted(set(answers_by_method) - set(order))
+    methods_answers = []
+    for mid in order:
+        method = current_app.methods.get(mid)
+        if method is None:
+            continue
+        method_answers = answers_by_method[mid]
+        q_rows = []
+        for q in method.questions():
+            if q["id"] not in method_answers:
+                continue
+            value = method_answers[q["id"]]
+            if value is None:
+                shown = "Пропущен"
+            elif q["type"] == "open":
+                shown = str(value) if str(value).strip() else "—"
+            else:
+                shown = next((o["label"] for o in q["options"]
+                              if str(o["value"]) == str(value)), str(value))
+            q_rows.append({"text": q["text"], "answer": shown, "type": q["type"]})
+        if q_rows:
+            methods_answers.append({"method_id": mid, "title": method.title,
+                                    "num": method.num, "questions": q_rows})
+    return render_template("admin_answers.html", attempt=attempt,
+                           methods_answers=methods_answers)
 
 
 @bp.route("/admin/export.csv")
