@@ -36,13 +36,20 @@
 
 ## Быстрый старт
 
+**Windows:** дважды кликните `start.bat` в папке проекта — скрипт сам создаст
+`.venv` при необходимости, установит зависимости, выполнит `init-db` и
+`validate`, запустит сервер на http://127.0.0.1:5050 и откроет браузер.
+Окно с сервером не закрывайте; остановка — `Ctrl + C`.
+
+Linux/macOS или ручной запуск:
+
 ```bash
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 flask --app wsgi init-db
 flask --app wsgi validate                              # проверка модуля
 flask --app wsgi create-teacher teacher@example.com "Фамилия Имя"   # доступ к /admin
-flask --app wsgi run                                   # http://127.0.0.1:5000
+flask --app wsgi run --port 5050                       # http://127.0.0.1:5050
 python -m pytest                                       # 52 passed
 ```
 
@@ -50,30 +57,37 @@ python -m pytest                                       # 52 passed
 
 1. Установите Python 3.10+ с https://www.python.org/downloads/ — на первом экране
    установщика включите галочку **Add python.exe to PATH**. Проверка: `python --version`.
-2. Распакуйте проект, например в `C:\Projects\MIET`. В проводнике откройте папку,
-   где лежит `wsgi.py`, в адресной строке введите `cmd` и нажмите Enter.
-3. Создайте и включите виртуальное окружение (один раз):
+2. Распакуйте проект, например в `C:\Projects\MIET`.
+3. **Простой способ:** дважды кликните `start.bat` в папке проекта (где лежит
+   `wsgi.py`). Скрипт сам подготовит окружение, проверит модуль, запустит сервер
+   на http://127.0.0.1:5050 и откроет его в браузере. Не закрывайте окно сервера.
+4. **Ручной способ (CMD):** откройте папку проекта, в адресной строке проводника
+   введите `cmd` и нажмите Enter, затем выполните по порядку:
 
-```bash
+```bat
 python -m venv .venv
 .venv\Scripts\activate
+pip install -r requirements.txt
+python -m flask --app wsgi init-db
+python -m flask --app wsgi validate
+python -m flask --app wsgi run --host 127.0.0.1 --port 5050
 ```
 
-В начале строки появится `(.venv)`.
+В начале строки появится `(.venv)` — значит окружение активно.
 В PowerShell при ошибке про выполнение сценариев: `Set-ExecutionPolicy -Scope Process Bypass`.
 
-4. Установите библиотеки (один раз): `pip install -r requirements.txt`
 5. Проверьте тесты (по желанию): `python -m pytest` → `52 passed`.
-6. Запустите сайт: `flask --app wsgi run` и откройте http://127.0.0.1:5000
-   Окно терминала не закрывайте; остановка — `Ctrl + C`.
+6. Откройте http://127.0.0.1:5050. Остановка сервера — `Ctrl + C` в окне терминала.
 7. Учётка преподавателя (раздел «Результаты»): остановите сервер и выполните
-   `flask --app wsgi create-teacher teacher@test.ru "Иванова Мария"`, затем снова запустите сайт.
+   `.venv\Scripts\python.exe -m flask --app wsgi create-teacher teacher@test.ru "Иванова Мария"`
+   (пароль запрашивается интерактивно), затем снова запустите сайт.
    Отчёт валидатора доступен по прямой ссылке `/admin/validate`.
 
-**Важно:** в каждом новом окне терминала сначала выполняйте `.venv\Scripts\activate`,
-иначе команды `flask` и `pytest` не найдутся.
+**Важно:** в каждом новом окне CMD сначала выполняйте `.venv\Scripts\activate`,
+иначе команды `flask` и `pytest` не найдутся. Либо запускайте команды через
+`.venv\Scripts\python.exe -m flask ...`.
 
-Если порт 5000 занят: `flask --app wsgi run --port 5050`.
+Если порт 5050 занят: `flask --app wsgi run --port 5051`.
 Чистая база: остановите сервер и удалите папку `instance`.
 
 ## Структура
@@ -90,6 +104,7 @@ python -m venv .venv
 | `app/templates/instruction.html` | Экран инструкции перед началом и перед каждой следующей методикой |
 | `app/templates/admin_answers.html` | Просмотр ответов студента преподавателем |
 | `app/db.py` | Схема SQLite, таблица `method_assignments`, CLI-команды |
+| `start.bat` | Запуск на Windows: окружение, зависимости, init-db, validate, сервер 5050 и открытие браузера |
 | `tests/` | Автотесты (pytest, 52 теста) |
 | `docs/` | Архитектура, контракты данных, API, формат портрета, каталог методик, руководство пользователя, тест-план и сценарии |
 
@@ -172,6 +187,10 @@ python -m pytest -q
 
 ## Changelog
 
+- **2026-12-26**: добавлен `start.bat` для запуска на Windows (создание `.venv`,
+  установка зависимостей, `init-db`, `validate`, запуск на 5050 и открытие
+  браузера; если сервер уже отвечает — просто открывает сайт); README и
+  руководство пользователя дополнены инструкцией для CMD и частыми ошибками.
 - **2026-12-25**: общая инструкция вынесена на отдельный экран перед началом и
   перед каждой следующей методикой (кнопка «Продолжить», состояние в сессии);
   добавлено назначение методик преподавателем (таблица `method_assignments`,
