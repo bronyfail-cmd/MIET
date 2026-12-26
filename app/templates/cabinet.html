@@ -23,8 +23,7 @@
       <td>{{ a['id'] }}</td><td>{{ a['started_at'] }}</td>
       <td>{{ 'завершена' if a['status'] == 'finished' else 'в процессе' }}</td>
       <td>
-        {% if a['status'] == 'finished' %}<a href="{{ url_for('web.result', attempt_id=a['id']) }}">Результаты</a>
-        {% else %}<a href="{{ url_for('web.survey', attempt_id=a['id']) }}">Продолжить</a>{% endif %}
+        {% if a['status'] != 'finished' %}<a href="{{ url_for('web.survey', attempt_id=a['id']) }}">Продолжить</a>{% endif %}
       </td>
     </tr>
     {% endfor %}

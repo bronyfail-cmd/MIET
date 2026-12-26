@@ -205,7 +205,7 @@ def interstitial(attempt_id):
     if attempt["user_id"] != g.user["id"]:
         abort(403)
     if attempt["status"] == "finished":
-        return redirect(url_for("web.result", attempt_id=attempt_id))
+        return redirect(url_for("web.thanks", attempt_id=attempt_id))
     if request.method == "POST":
         sv = load_survey(attempt)
         q = sv.current()
@@ -228,7 +228,7 @@ def survey(attempt_id):
     if attempt["user_id"] != g.user["id"]:
         abort(403)
     if attempt["status"] == "finished":
-        return redirect(url_for("web.result", attempt_id=attempt_id))
+        return redirect(url_for("web.thanks", attempt_id=attempt_id))
     sv = load_survey(attempt)
     if sv.total == 0:
         return render_template("error.html", message="Нет доступных вопросов: ни один блок не ответил.",
@@ -346,7 +346,7 @@ def portrait_of(attempt):
 
 
 @bp.route("/result/<int:attempt_id>")
-@login_required
+@teacher_required
 def result(attempt_id):
     attempt = get_attempt(attempt_id)
     if attempt["status"] != "finished":
@@ -355,7 +355,7 @@ def result(attempt_id):
 
 
 @bp.route("/result/<int:attempt_id>/export.json")
-@login_required
+@teacher_required
 def export_json(attempt_id):
     attempt = get_attempt(attempt_id)
     return Response(json.dumps(portrait_of(attempt), ensure_ascii=False, indent=2),
@@ -372,7 +372,7 @@ def rows_to_csv(rows, header):
 
 
 @bp.route("/result/<int:attempt_id>/export.csv")
-@login_required
+@teacher_required
 def export_csv(attempt_id):
     attempt = get_attempt(attempt_id)
     portrait = portrait_of(attempt)

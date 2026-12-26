@@ -63,9 +63,17 @@ def test_duplicate_registration_and_bad_password(client):
     assert "Неверный".encode() in r.data
 
 
-def test_full_pass_creates_result(client, app):
+def test_full_pass_hides_result_from_student(client, app):
     register_and_login(client)
     aid = complete_survey(client, app)
+    assert client.get(f"/result/{aid}").status_code == 403
+    assert client.get(f"/result/{aid}/export.json").status_code == 403
+    assert client.get(f"/result/{aid}/export.csv").status_code == 403
+    cabinet = html_lib.unescape(client.get("/cabinet").get_data(as_text=True))
+    assert f"/result/{aid}" not in cabinet
+    client.post("/logout")
+    make_teacher(app)
+    client.post("/login", data={"email": "t@example.com", "password": "teachpass"})
     r = client.get(f"/result/{aid}")
     assert r.status_code == 200
     for m in app.methods.values():
@@ -82,7 +90,12 @@ def test_thanks_after_finish(client, app):
     r = client.get(f"/thanks/{aid}")
     assert r.status_code == 200
     assert "Спасибо за участие".encode() in r.data
-    assert client.get(f"/result/{aid}").status_code == 200
+    assert "Посмотреть результаты".encode() not in r.data
+    assert f"/result/{aid}".encode() not in r.data
+    assert client.get(f"/result/{aid}").status_code == 403
+    finished = client.get(f"/survey/{aid}")
+    assert finished.status_code == 302
+    assert finished.headers["Location"].endswith(f"/thanks/{aid}")
 
 
 def test_skip_and_back_and_resume(client, app):
@@ -130,6 +143,10 @@ def test_finish_with_everything_skipped(client, app):
     for q in flow[1:]:
         client.post("/survey/1", data={"_csrf": "x", "question_id": q["id"], "action": "skip"}, follow_redirects=True)
     client.post("/survey/1", data={"_csrf": "x", "question_id": flow[-1]["id"], "action": "finish"}, follow_redirects=True)
+    assert client.get("/result/1").status_code == 403
+    client.post("/logout")
+    make_teacher(app)
+    client.post("/login", data={"email": "t@example.com", "password": "teachpass"})
     r = client.get("/result/1")
     assert r.status_code == 200 and "incomplete".encode() in r.data
 
@@ -205,12 +222,12 @@ def test_teacher_assigns_methods_to_student(client, app):
     assert all(app.methods[mid].title in page for mid in ids)
 
     aid = complete_survey(client, app)
+    client.post("/logout")
+    client.post("/login", data={"email": "t@example.com", "password": "teachpass"})
     data = json.loads(client.get(f"/result/{aid}/export.json").data)
     assert {s["method_id"] for s in data["sections"]} == set(ids)
     assert data["summary"]["expected"] == 2
 
-    client.post("/logout")
-    client.post("/login", data={"email": "t@example.com", "password": "teachpass"})
     page = html_lib.unescape(client.post(
         "/admin/assign", data={"user_id": sid}, follow_redirects=True).get_data(as_text=True))
     assert "Назначение снято: студент проходит все методики." in page
@@ -259,6 +276,9 @@ def test_assign_to_started_attempt_restarts_with_single_method(client, app):
     assert f"Вопрос 1 из {len(app.methods[target].questions())}" in page
 
     aid = complete_survey(client, app)
+    assert client.get(f"/result/{aid}/export.json").status_code == 403
+    client.post("/logout")
+    client.post("/login", data={"email": "t@example.com", "password": "teachpass"})
     data = json.loads(client.get(f"/result/{aid}/export.json").data)
     assert [s["method_id"] for s in data["sections"]] == [target]
 

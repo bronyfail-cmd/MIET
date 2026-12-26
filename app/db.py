@@ -94,9 +94,29 @@ def create_teacher_command(email, full_name, password):
     """Создать учётную запись преподавателя (доступ к разделу фильтрации)."""
     init_db()
     db = get_db()
+    email = email.strip().lower()
+    full_name = full_name.strip()
+    if "@" not in email or len(email) < 5:
+        raise click.ClickException("Введите корректный e-mail.")
+    if len(full_name) < 3:
+        raise click.ClickException("Введите ФИО.")
+    if len(password) < 6:
+        raise click.ClickException("Пароль должен быть не короче 6 символов.")
+    row = db.execute("SELECT id, role FROM users WHERE email = ?", (email,)).fetchone()
+    if row is not None:
+        if row["role"] != "teacher":
+            raise click.ClickException(
+                "Пользователь с таким e-mail уже существует и не является преподавателем.")
+        db.execute(
+            "UPDATE users SET full_name = ?, password_hash = ? WHERE id = ?",
+            (full_name, generate_password_hash(password), row["id"]),
+        )
+        db.commit()
+        click.echo("Данные преподавателя обновлены.")
+        return
     db.execute(
         "INSERT INTO users (email, full_name, password_hash, role) VALUES (?, ?, ?, 'teacher')",
-        (email.lower(), full_name, generate_password_hash(password)),
+        (email, full_name, generate_password_hash(password)),
     )
     db.commit()
     click.echo("Преподаватель создан.")
