@@ -28,6 +28,33 @@ RESULT_FIELDS = (
     "level", "interpretation", "subscales", "answered", "skipped", "status",
 )
 
+_OPEN_ITEM_RE = re.compile(r"^\s*([а-яёa-z])\s*[\)\.]\s*(.*)$", re.IGNORECASE)
+
+
+def open_answer_fields(parts):
+    """Разбивает части открытого задания на отдельные поля ответа.
+
+    Каждая строка с меткой «а)», «б)», «в)» становится отдельным полем;
+    строки без метки (например, «Обоснуй свой выбор.») — тоже отдельными
+    полями. Текст вопроса при этом не дублируется в сохранённом ответе.
+    """
+    fields = []
+    for part in parts:
+        prompt = str(part.get("prompt", "")).strip()
+        if not prompt:
+            continue
+        for line in prompt.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            match = _OPEN_ITEM_RE.match(line)
+            if match:
+                letter = match.group(1).lower()
+                fields.append({"label": f"{letter})", "letter": letter, "prompt": line})
+            else:
+                fields.append({"label": "", "letter": "", "prompt": line})
+    return fields
+
 
 class MethodologyError(Exception):
     """Ошибка в описании методики или в переданных ей данных."""
@@ -100,6 +127,7 @@ class Methodology:
             }
             if self.kind == "open":
                 question["parts"] = item["parts"]
+                question["answer_fields"] = open_answer_fields(item["parts"])
             out.append(question)
         return out
 

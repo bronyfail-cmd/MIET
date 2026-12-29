@@ -5,6 +5,14 @@
   <h1>Регистрация</h1>
   <form method="post">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label>Пол
+      <select name="gender" required>
+        <option value="" disabled {% if not request.form.get('gender') %}selected{% endif %}>— выберите —</option>
+        <option value="М" {% if request.form.get('gender') == 'М' %}selected{% endif %}>Мужской</option>
+        <option value="Ж" {% if request.form.get('gender') == 'Ж' %}selected{% endif %}>Женский</option>
+      </select>
+    </label>
+    <label>Возраст <input type="number" name="age" min="14" max="100" required value="{{ request.form.get('age', '') }}"></label>
     <label>ФИО <input name="full_name" required value="{{ request.form.get('full_name', '') }}"></label>
     <label>Группа <input name="study_group" placeholder="ИС-25-21С" value="{{ request.form.get('study_group', '') }}"></label>
     <label>E-mail <input type="email" name="email" required value="{{ request.form.get('email', '') }}"></label>

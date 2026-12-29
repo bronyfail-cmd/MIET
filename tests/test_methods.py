@@ -42,6 +42,23 @@ def test_questions_contract(methods):
                 assert q["parts"]
 
 
+def test_every_method_has_instruction(methods):
+    for mid, m in methods.items():
+        assert m.instruction.strip(), f"нет инструкции у методики {mid}"
+
+
+def test_open_answer_fields_split_subparts(methods):
+    m = methods["logical_reasoning"]
+    questions = {q["id"]: q for q in m.questions()}
+    labels = lambda n: [f["label"] for f in questions[m.qid(n)]["answer_fields"]]
+    assert labels(1) == ["а)", "б)"]
+    assert labels(2) == ["а)", "б)", ""]
+    assert labels(3) == [""]
+    assert labels(5) == ["а)", "б)", "в)"]
+    assert labels(7) == ["а)", "б)", "в)"]
+    assert [f["prompt"] for f in questions[m.qid(2)]["answer_fields"]][-1] == "Обоснуй свой выбор."
+
+
 def test_score_invariants_for_every_method(methods):
     for mid, m in methods.items():
         res = m.score(all_answers(m, lambda o: o[0]["value"]))

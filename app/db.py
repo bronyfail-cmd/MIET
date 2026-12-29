@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT NOT NULL UNIQUE,
     full_name TEXT NOT NULL,
     study_group TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL DEFAULT '' CHECK (gender IN ('', 'М', 'Ж')),
+    age INTEGER CHECK (age IS NULL OR (age >= 14 AND age <= 100)),
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'teacher')),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -73,9 +75,18 @@ def close_db(_exc=None):
         db.close()
 
 
+def _ensure_user_profile_columns(db):
+    columns = {row[1] for row in db.execute("PRAGMA table_info(users)")}
+    if "gender" not in columns:
+        db.execute("ALTER TABLE users ADD COLUMN gender TEXT NOT NULL DEFAULT ''")
+    if "age" not in columns:
+        db.execute("ALTER TABLE users ADD COLUMN age INTEGER")
+
+
 def init_db():
     db = get_db()
     db.executescript(SCHEMA)
+    _ensure_user_profile_columns(db)
     db.commit()
 
 

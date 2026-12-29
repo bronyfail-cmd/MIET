@@ -18,6 +18,7 @@ form.inline { display:inline; }
 .flash { padding:10px 14px; border-radius:8px; margin-bottom:12px; }
 .flash.ok { background:#dcfce7; } .flash.error { background:#fee2e2; }
 .muted { color:var(--muted); font-size:14px; }
+.method-instruction { white-space:pre-line; margin:16px 0; padding:14px 16px; border-left:3px solid var(--accent); background:#eff6ff; border-radius:8px; line-height:1.5; }
 table { width:100%; border-collapse:collapse; margin-top:8px; }
 th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); font-size:14px; }
 .progress { height:8px; background:var(--line); border-radius:99px; overflow:hidden; }
@@ -33,5 +34,8 @@ th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line);
 .check-list label { display:flex; align-items:center; gap:8px; margin:0; color:var(--ink); font-size:15px; }
 .check-list input { width:auto; margin:0; }
 .pre { white-space:pre-wrap; }
+.open-answers { margin:16px 0; }
+.open-part { color:var(--ink); font-size:16px; margin:12px 0; }
+.open-part span { display:block; margin-bottom:4px; }
 .nowrap { white-space:nowrap; }
 @media (max-width:600px) { .card { padding:16px; } }

@@ -3,7 +3,11 @@
 {% block content %}
 <section class="card">
   <h1>Портрет личности — {{ portrait.person.name }}</h1>
-  <p class="muted">Группа {{ portrait.person.group }}</p>
+  <p class="muted">
+    {% if portrait.person.group %}Группа {{ portrait.person.group }}{% endif %}
+    {% if portrait.person.gender %} · Пол: {{ portrait.person.gender }}{% endif %}
+    {% if portrait.person.age %} · Возраст: {{ portrait.person.age }}{% endif %}
+  </p>
   {% if portrait.summary.total %}
     <p><strong>Общий балл по всем методикам: {{ portrait.summary.total.score|num }} / {{ portrait.summary.total.max_score|num }} ({{ (portrait.summary.total.percent * 100)|round|int }}%)</strong></p>
   {% endif %}

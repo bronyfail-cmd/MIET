@@ -4,14 +4,20 @@
 <section class="card">
   <div class="progress"><div style="width: {{ progress.percent }}%"></div></div>
   <p class="muted">Вопрос {{ position + 1 }} из {{ total }} · отвечено {{ progress.done }}</p>
-  <p class="muted">Методика {{ method_num }} из 20.</p>
   {% if block_errors %}<div class="flash error">Часть блоков временно недоступна.</div>{% endif %}
   <h2>{{ q.text }}</h2>
   <form method="post">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="question_id" value="{{ q.id }}">
     {% if q.type == "open" %}
-      <textarea name="value" rows="4" placeholder="Ответ и обоснование">{{ current_answer or "" }}</textarea>
+      <div class="open-answers">
+      {% for part in q.answer_fields %}
+        <label class="open-part">
+          <span>{{ part.prompt }}</span>
+          <input type="text" name="value_{{ loop.index0 }}" value="{{ open_values[loop.index0] if open_values and loop.index0 < open_values|length else '' }}" autocomplete="off">
+        </label>
+      {% endfor %}
+      </div>
     {% else %}
       <div class="options">
         {% for o in q.options %}

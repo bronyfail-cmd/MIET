@@ -4,7 +4,10 @@
 <section class="card">
   <h1>Ответы: {{ attempt['full_name'] }}</h1>
   <p class="muted">
-    {{ attempt['email'] }}{% if attempt['study_group'] %} · группа {{ attempt['study_group'] }}{% endif %}
+    {{ attempt['email'] }}
+    {% if attempt['gender'] %} · пол {{ attempt['gender'] }}{% endif %}
+    {% if attempt['age'] is not none %} · возраст {{ attempt['age'] }}{% endif %}
+    {% if attempt['study_group'] %} · группа {{ attempt['study_group'] }}{% endif %}
     · попытка №{{ attempt['id'] }}
     · {{ 'завершена' if attempt['status'] == 'finished' else 'в процессе' }}
   </p>

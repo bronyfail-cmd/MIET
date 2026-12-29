@@ -4,10 +4,6 @@
 <section class="card">
   <h1>Личный кабинет</h1>
   <p><b>{{ g.user['full_name'] }}</b>{% if g.user['study_group'] %}, группа {{ g.user['study_group'] }}{% endif %}</p>
-  <p>Методик в опросе: {{ methods|length }}.</p>
-  {% if is_assigned %}
-  <p class="muted">Назначено преподавателем: {% for m in methods %}{{ m.title }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
-  {% endif %}
   <form method="post" action="{{ url_for('web.survey_start') }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <button class="btn">{% if attempts and attempts[0]['status'] == 'in_progress' %}Продолжить опрос{% else %}Пройти опрос{% endif %}</button>

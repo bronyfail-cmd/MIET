@@ -54,9 +54,11 @@ def test_register_login_cabinet(client):
 
 def test_duplicate_registration_and_bad_password(client):
     register_and_login(client)
-    r = client.post("/register", data={"email": "stud@example.com", "full_name": "Иванов Иван", "password": "secret12"})
+    r = client.post("/register", data={"email": "stud@example.com", "full_name": "Иванов Иван",
+                                       "gender": "М", "age": "21", "password": "secret12"})
     assert "уже есть".encode() in r.data
-    r = client.post("/register", data={"email": "n@e.com", "full_name": "Имя Имя", "password": "123"})
+    r = client.post("/register", data={"email": "n@e.com", "full_name": "Имя Имя",
+                                       "gender": "М", "age": "21", "password": "123"})
     assert "не короче".encode() in r.data
     client.post("/logout")
     r = client.post("/login", data={"email": "stud@example.com", "password": "wrong"})
@@ -64,7 +66,7 @@ def test_duplicate_registration_and_bad_password(client):
 
 
 def test_full_pass_hides_result_from_student(client, app):
-    register_and_login(client)
+    register_and_login(client, gender="Ж", age="23")
     aid = complete_survey(client, app)
     assert client.get(f"/result/{aid}").status_code == 403
     assert client.get(f"/result/{aid}/export.json").status_code == 403
@@ -78,8 +80,12 @@ def test_full_pass_hides_result_from_student(client, app):
     assert r.status_code == 200
     for m in app.methods.values():
         assert m.title.encode() in r.data
+    page = html_lib.unescape(r.get_data(as_text=True))
+    assert "Пол: Ж" in page and "Возраст: 23" in page
     data = json.loads(client.get(f"/result/{aid}/export.json").data)
     assert data["summary"]["ok"] == len(app.methods)
+    assert data["person"]["gender"] == "Ж"
+    assert data["person"]["age"] == 23
     csv_data = client.get(f"/result/{aid}/export.csv").data.decode("utf-8-sig")
     assert csv_data.count("\n") >= len(app.methods) + 1
 
@@ -170,7 +176,8 @@ def make_teacher(app):
 
 
 def test_teacher_filters(client, app):
-    register_and_login(client, email="a@e.com", group="ИС-25-21С", name="Аааа Аа")
+    register_and_login(client, email="a@e.com", group="ИС-25-21С", name="Аааа Аа",
+                       gender="Ж", age="24")
     complete_survey(client, app, answer_for=lambda q: q["options"][-1]["value"])
     client.post("/logout")
     make_teacher(app)
@@ -178,6 +185,10 @@ def test_teacher_filters(client, app):
 
     n = len(app.methods)
     finished = 1
+    admin_page = html_lib.unescape(client.get("/admin").get_data(as_text=True))
+    assert "Найдено строк: %d" % n in admin_page
+    assert "<th>Пол</th>" in admin_page and "<th>Возраст</th>" in admin_page
+    assert "<td>Ж</td><td>24</td>" in admin_page
     assert f"Найдено строк: {n}".encode() in client.get("/admin").data
     assert "Найдено строк: 0".encode() in client.get("/admin?group=ИС-99").data
     first_method = next(iter(app.methods))
@@ -218,8 +229,8 @@ def test_teacher_assigns_methods_to_student(client, app):
     client.post("/logout")
     client.post("/login", data={"email": "s@example.com", "password": "secret12"})
     page = html_lib.unescape(client.get("/cabinet").get_data(as_text=True))
-    assert "Методик в опросе: 2." in page
-    assert all(app.methods[mid].title in page for mid in ids)
+    assert "Методик в опросе" not in page
+    assert all(app.methods[mid].title not in page for mid in ids)
 
     aid = complete_survey(client, app)
     client.post("/logout")
@@ -269,11 +280,12 @@ def test_assign_to_started_attempt_restarts_with_single_method(client, app):
     client.post("/logout")
     client.post("/login", data={"email": "started@example.com", "password": "secret12"})
     page = html_lib.unescape(client.get("/cabinet").get_data(as_text=True))
-    assert "Методик в опросе: 1." in page
-    assert app.methods[target].title in page
+    assert "Методик в опросе" not in page
+    assert app.methods[target].title not in page
 
     page = html_lib.unescape(client.get("/survey/1").get_data(as_text=True))
     assert f"Вопрос 1 из {len(app.methods[target].questions())}" in page
+    assert f"Методика {app.methods[target].num} из 20." not in page
 
     aid = complete_survey(client, app)
     assert client.get(f"/result/{aid}/export.json").status_code == 403
@@ -331,12 +343,23 @@ def test_teacher_views_student_answers(client, app):
         db.execute("UPDATE attempts SET position = ? WHERE id = 1", (open_idx,))
         db.commit()
     page = client.get("/survey/1").get_data(as_text=True)
+    if 'name="action" value="start_method"' in page:
+        csrf = re.search(r'name="_csrf" value="([^"]+)"', page).group(1)
+        page = client.post("/survey/1", data={"_csrf": csrf, "action": "start_method"},
+                           follow_redirects=True).get_data(as_text=True)
+    assert 'name="value_0"' in page and 'name="value_1"' in page
+    assert 'name="value"' not in page
+    assert open_q["answer_fields"][0]["prompt"] in html_lib.unescape(page)
+    assert open_q["answer_fields"][1]["prompt"] in html_lib.unescape(page)
     csrf = re.search(r'name="_csrf" value="([^"]+)"', page).group(1)
     client.post("/survey/1", data={"_csrf": csrf, "question_id": open_q["id"],
-                                   "value": "Мой письменный ответ", "action": "next"},
+                                   "value_0": "Нет",
+                                   "value_1": "Нужно сравнить с растением на свету",
+                                   "action": "next"},
                 follow_redirects=True)
 
     assert client.get("/admin/answers/1").status_code == 403
+    assert client.get("/admin/export_answers.csv").status_code == 403
     aid = complete_survey(client, app)
     assert aid == 1
     client.post("/logout")
@@ -346,14 +369,86 @@ def test_teacher_views_student_answers(client, app):
     admin_page = html_lib.unescape(client.get("/admin").get_data(as_text=True))
     assert "Ответы студентов" not in admin_page
     assert "/admin/answers/1" in admin_page
+    assert "Экспорт ответов CSV" in admin_page
 
     page = html_lib.unescape(client.get("/admin/answers/1").get_data(as_text=True))
     assert "Студент Отвечавший" in page
     assert first_q["text"] in page
     assert first_label in page
     assert open_q["text"] in page
-    assert "Мой письменный ответ" in page
+    assert "а) Нет" in page
+    assert "б) Нужно сравнить с растением на свету" in page
     assert "Пропущен" not in page
+
+    import csv
+    import io
+    csv_text = client.get("/admin/export_answers.csv").data.decode("utf-8-sig")
+    rows = list(csv.reader(io.StringIO(csv_text), delimiter=";"))
+    assert rows[0] == ["Попытка", "ФИО", "Пол", "Возраст", "Группа", "E-mail",
+                       "Завершено", "Методика", "Вопрос", "Ответ", "Статус"]
+    with app.app_context():
+        expected_rows = get_db().execute(
+            "SELECT COUNT(*) FROM answers WHERE attempt_id = 1").fetchone()[0]
+    assert len(rows) - 1 == expected_rows
+    open_rows = [row for row in rows[1:] if row[8] == open_q["text"]]
+    assert len(open_rows) == 1
+    assert "а) Нет" in open_rows[0][9]
+    assert "б) Нужно сравнить с растением на свету" in open_rows[0][9]
+    assert open_rows[0][2] == "М" and open_rows[0][3] == "21"
+
+
+def test_open_combined_subparts_render_and_prefill(client, app):
+    register_and_login(client)
+    client.post("/survey/start")
+    from app.engine import Survey
+    flow = Survey(app.methods, list(app.methods)).flow
+    target_idx = next(i for i, q in enumerate(flow) if q["id"] == "logical_reasoning.2")
+    target = flow[target_idx]
+    with app.app_context():
+        db = get_db()
+        db.execute("UPDATE attempts SET position = ? WHERE id = 1", (target_idx,))
+        db.commit()
+    page = html_lib.unescape(client.get("/survey/1").get_data(as_text=True))
+    assert 'name="value_0"' in page and 'name="value_1"' in page and 'name="value_2"' in page
+    assert "а) Некоторые писатели" in page
+    assert "б) Все писатели" in page
+    assert "Обоснуй свой выбор." in page
+    csrf = re.search(r'name="_csrf" value="([^"]+)"', page).group(1)
+    client.post("/survey/1", data={
+        "_csrf": csrf, "question_id": target["id"],
+        "value_0": "Да", "value_1": "Нет", "value_2": "Потому что не все переводчики",
+        "action": "next"})
+    with app.app_context():
+        db = get_db()
+        value = db.execute(
+            "SELECT value FROM answers WHERE attempt_id = 1 AND question_id = ?",
+            (target["id"],)).fetchone()["value"]
+        assert value == "а) Да\nб) Нет\nПотому что не все переводчики"
+        db.execute("UPDATE attempts SET position = ? WHERE id = 1", (target_idx,))
+        db.commit()
+    page = html_lib.unescape(client.get("/survey/1").get_data(as_text=True))
+    assert 'value="Да"' in page and 'value="Нет"' in page
+    assert 'value="Потому что не все переводчики"' in page
+
+
+def test_registration_gender_and_age_validation(client, app):
+    base = {"email": "profile@example.com", "full_name": "Профиль Студент",
+            "study_group": "ИС-25-21С", "password": "secret12"}
+    r = client.post("/register", data={**base, "age": "20"})
+    assert "Выберите пол".encode() in r.data
+    r = client.post("/register", data={**base, "gender": "М", "age": "13"})
+    assert "от 14 до 100".encode() in r.data
+    r = client.post("/register", data={**base, "gender": "М", "age": "101"})
+    assert "от 14 до 100".encode() in r.data
+    r = client.post("/register", data={**base, "gender": "М", "age": "двадцать"})
+    assert "от 14 до 100".encode() in r.data
+    r = client.post("/register", data={**base, "gender": "М", "age": "20"},
+                    follow_redirects=True)
+    assert "Регистрация прошла успешно".encode() in r.data
+    with app.app_context():
+        row = get_db().execute(
+            "SELECT gender, age FROM users WHERE email = ?", ("profile@example.com",)).fetchone()
+        assert row["gender"] == "М" and row["age"] == 20
 
 
 def test_results_sort(client, app):
@@ -403,12 +498,15 @@ def test_general_instruction_on_start_and_each_block(client, app):
     assert "Инструкция по прохождению тестирования" in page
     assert "1. Внимательно прочитайте вопрос и все варианты ответа." in page
     assert "В некоторых методиках ответ и обоснование нужно написать текстом" in page
+    assert first.instruction in page
     assert f"Методика {first.num}. {first.title}" not in page
+    assert "Методика" not in page
 
     page = html_lib.unescape(client.get("/survey/1").get_data(as_text=True))
     assert "instruction-card" not in page
     assert "Инструкция по прохождению тестирования" not in page
     assert f"Методика {first.num}. {first.title}" not in page
+    assert first.instruction not in page
 
     for i in range(len(first.questions())):
         page = client.get("/survey/1").get_data(as_text=True)
@@ -438,16 +536,21 @@ def test_general_instruction_on_start_and_each_block(client, app):
     assert "Продолжить" in page
     assert 'name="action" value="start_method"' in raw
     assert second_q not in page
-    if second.instruction:
-        assert second.instruction not in page
+    assert second.instruction in page
+    assert f"Методика {second.num}. {second.title}" not in page
+    assert f"Методика {second.num} из 20." not in page
+    assert "Методика" not in page
 
     csrf = re.search(r'name="_csrf" value="([^"]+)"', page).group(1)
     page = html_lib.unescape(client.post("/survey/1", data={
         "_csrf": csrf, "action": "start_method"},
         follow_redirects=True).get_data(as_text=True))
     assert "Инструкция по прохождению тестирования" not in page
-    assert f"Методика {second.num} из 20." in page
+    assert f"Методика {second.num} из 20." not in page
+    assert f"Методика {second.num}. {second.title}" not in page
+    assert second.instruction not in page
     assert second_q in page
+    assert "method-instruction" not in page
 
     csrf = re.search(r'name="_csrf" value="([^"]+)"', page).group(1)
     qid = re.search(r'name="question_id" value="([^"]+)"', page).group(1)

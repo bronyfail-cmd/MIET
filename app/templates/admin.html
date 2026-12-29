@@ -58,15 +58,16 @@
         <option value="name" {% if args.get('sort') == 'name' %}selected{% endif %}>по ФИО</option>
       </select></label>
     <button class="btn">Применить</button>
-    <a class="btn ghost" href="{{ url_for('web.admin_export', **args) }}">Экспорт CSV</a>
+    <a class="btn ghost" href="{{ url_for('web.admin_export', **args) }}">Экспорт результатов CSV</a>
+    <a class="btn ghost" href="{{ url_for('web.admin_export_answers', **args) }}">Экспорт ответов CSV</a>
     <a class="btn ghost" href="{{ url_for('web.admin_export_matrix', **args) }}">Матрица SPSS</a>
   </form>
   <p class="muted">Найдено строк: {{ rows|length }}</p>
   <table>
-    <tr><th>ФИО</th><th>Группа</th><th>Методика</th><th>Балл</th><th>Уровень</th><th>Статус</th><th>Завершено</th><th></th></tr>
+    <tr><th>ФИО</th><th>Пол</th><th>Возраст</th><th>Группа</th><th>Методика</th><th>Балл</th><th>Уровень</th><th>Статус</th><th>Завершено</th><th></th></tr>
     {% for r in rows %}
     <tr>
-      <td>{{ r['full_name'] }}</td><td>{{ r['study_group'] }}</td><td>{{ r['title'] }}</td>
+      <td>{{ r['full_name'] }}</td><td>{{ r['gender'] or '' }}</td><td>{% if r['age'] is not none %}{{ r['age'] }}{% endif %}</td><td>{{ r['study_group'] }}</td><td>{{ r['title'] }}</td>
       <td>{% if r['score'] is not none %}{{ r['score']|num }} / {{ r['max_score']|num }}{% endif %}</td>
       <td>{{ r['level'] or '' }}</td><td>{{ r['status'] }}</td><td>{{ r['finished_at'] }}</td>
       <td class="nowrap"><a href="{{ url_for('web.result', attempt_id=r['attempt_id']) }}">Портрет</a> · <a href="{{ url_for('web.admin_answers', attempt_id=r['attempt_id']) }}">Ответы</a></td>

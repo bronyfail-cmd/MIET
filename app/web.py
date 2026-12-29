@@ -15,6 +15,8 @@ from .validator import validate
 
 NAME_RE  = re.compile(r"^[А-Яа-яЁёA-Za-z]+(?:[ -][А-Яа-яЁёA-Za-z]+)+$")
 GROUP_RE = re.compile(r"^[А-Яа-яЁёA-Za-z0-9][^,;]*$")
+GENDERS = ("М", "Ж")
+AGE_RE = re.compile(r"^\d{1,3}$")
 
 bp = Blueprint("web", __name__)
 
@@ -102,6 +104,41 @@ def save_answer(attempt_id, survey, qid, value):
         (attempt_id, qid, method_id, value))
 
 
+def join_open_answer(fields, values):
+    fields = fields or []
+    if not fields:
+        return ""
+    values = list(values or [])
+    values += [""] * max(0, len(fields) - len(values))
+    if not any(value.strip() for value in values):
+        return ""
+    if len(fields) == 1:
+        return values[0].strip()
+    lines = []
+    for field, value in zip(fields, values):
+        value = value.strip()
+        label = field.get("label") or ""
+        lines.append(f"{label} {value}".rstrip() if label else value)
+    return "\n".join(lines)
+
+
+def split_open_answer(value, fields):
+    fields = fields or []
+    if not fields:
+        return []
+    text = "" if value is None else str(value)
+    if len(fields) == 1:
+        return [text]
+    values = [""] * len(fields)
+    for index, line in enumerate(text.split("\n")[:len(fields)]):
+        line = line.strip()
+        label = fields[index].get("label") or ""
+        if label and line.startswith(label):
+            line = line[len(label):].strip()
+        values[index] = line
+    return values
+
+
 # ---------- общие страницы ----------
 @bp.route("/")
 def index():
@@ -123,9 +160,16 @@ def register():
         email = request.form.get("email", "").strip().lower()
         name = request.form.get("full_name", "").strip()
         group = request.form.get("study_group", "").strip()
+        gender = request.form.get("gender", "").strip().upper()
+        age_raw = request.form.get("age", "").strip()
         password = request.form.get("password", "")
+        age = int(age_raw) if AGE_RE.fullmatch(age_raw) else None
         error = None
-        if "@" not in email or len(email) < 5:
+        if gender not in GENDERS:
+            error = "Выберите пол."
+        elif age is None or not 14 <= age <= 100:
+            error = "Укажите возраст от 14 до 100 лет."
+        elif "@" not in email or len(email) < 5:
             error = "Введите корректный e-mail."
         elif len(name) < 3:
             error = "Введите ФИО."
@@ -139,8 +183,9 @@ def register():
             db = get_db()
             try:
                 db.execute(
-                    "INSERT INTO users (email, full_name, study_group, password_hash) VALUES (?, ?, ?, ?)",
-                    (email, name, group, generate_password_hash(password)))
+                    "INSERT INTO users (email, full_name, study_group, gender, age, password_hash) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (email, name, group, gender, age, generate_password_hash(password)))
                 db.commit()
             except Exception:
                 error = "Пользователь с таким e-mail уже есть."
@@ -178,10 +223,7 @@ def logout():
 def cabinet():
     attempts = get_db().execute(
         "SELECT * FROM attempts WHERE user_id = ? ORDER BY id DESC", (g.user["id"],)).fetchall()
-    order = method_order_for_user(g.user["id"])
-    methods = [current_app.methods[mid] for mid in order if mid in current_app.methods]
-    return render_template("cabinet.html", attempts=attempts, methods=methods,
-                           is_assigned=bool(assigned_methods(g.user["id"])))
+    return render_template("cabinet.html", attempts=attempts)
 
 
 @bp.route("/survey/start", methods=("POST",))
@@ -192,10 +234,16 @@ def survey_start():
         "SELECT id FROM attempts WHERE user_id = ? AND status = 'in_progress' ORDER BY id DESC LIMIT 1",
         (g.user["id"],)).fetchone()
     if open_attempt:
-        return render_template("instruction.html", attempt_id=open_attempt["id"])
-    cur = db.execute("INSERT INTO attempts (user_id) VALUES (?)", (g.user["id"],))
-    db.commit()
-    return render_template("instruction.html", attempt_id=cur.lastrowid)
+        attempt_id = open_attempt["id"]
+    else:
+        cur = db.execute("INSERT INTO attempts (user_id) VALUES (?)", (g.user["id"],))
+        db.commit()
+        attempt_id = cur.lastrowid
+    survey = load_survey(get_attempt(attempt_id))
+    question = survey.current()
+    method = current_app.methods.get(question["method_id"]) if question else None
+    return render_template("instruction.html", attempt_id=attempt_id,
+                           method_instruction=method.instruction if method else "")
 
 
 @bp.route("/survey/<int:attempt_id>/continue", methods=("GET", "POST"))
@@ -250,6 +298,11 @@ def survey(attempt_id):
         raw = request.form.get("value", "")
         current = sv.current()
         is_open = bool(current and current.get("type") == "open")
+        if is_open:
+            fields = current.get("answer_fields") or []
+            if fields and any(key.startswith("value_") for key in request.form):
+                raw = join_open_answer(
+                    fields, [request.form.get(f"value_{i}", "") for i in range(len(fields))])
         try:
             if action in ("next", "finish"):
                 if is_open:
@@ -298,20 +351,25 @@ def survey(attempt_id):
         return redirect(url_for("web.survey", attempt_id=attempt_id))
 
     if is_block_start and instr_key not in seen_instr:
+        method = current_app.methods.get(question["method_id"])
         return render_template("instruction.html", attempt_id=attempt_id,
-                               block_instruction=True)
-    method = current_app.methods[question["method_id"]]
+                               block_instruction=True,
+                               method_instruction=method.instruction if method else "")
+    current_answer = sv.answers.get(question["id"])
+    open_values = []
+    if question.get("type") == "open":
+        open_values = split_open_answer(current_answer, question.get("answer_fields"))
     return render_template("survey.html", attempt=attempt, q=question,
-                           current_answer=sv.answers.get(question["id"]),
+                           current_answer=current_answer, open_values=open_values,
                            progress=sv.progress(), is_last=sv.is_last(),
-                           position=sv.position, total=sv.total, block_errors=sv.errors,
-                           method_num=method.num)
+                           position=sv.position, total=sv.total, block_errors=sv.errors)
 
 
 def finish_attempt(attempt, sv):
     portrait = collect_from_methods(
         current_app.methods, sv.grouped_answers(),
-        person={"name": g.user["full_name"], "group": g.user["study_group"]})
+        person={"name": g.user["full_name"], "group": g.user["study_group"],
+                "gender": g.user["gender"], "age": g.user["age"]})
     portrait["summary"]["block_errors"] = sv.errors
     db = get_db()
     db.execute("DELETE FROM results WHERE attempt_id = ?", (attempt["id"],))
@@ -386,8 +444,8 @@ def export_csv(attempt_id):
 
 # ---------- раздел преподавателя: фильтрация данных ----------
 def filtered_results(args):
-    sql = ("SELECT a.id AS attempt_id, u.full_name, u.study_group, a.finished_at, "
-           "r.method_id, r.title, r.score, r.max_score, r.percent, r.level, r.status "
+    sql = ("SELECT a.id AS attempt_id, u.full_name, u.study_group, u.gender, u.age, "
+           "a.finished_at, r.method_id, r.title, r.score, r.max_score, r.percent, r.level, r.status "
            "FROM results r JOIN attempts a ON a.id = r.attempt_id JOIN users u ON u.id = a.user_id WHERE 1=1")
     params = []
     if args.get("group"):
@@ -488,18 +546,17 @@ def admin_assign():
     return redirect(url_for("web.admin", student=user_id))
 
 
-@bp.route("/admin/answers/<int:attempt_id>")
-@teacher_required
-def admin_answers(attempt_id):
-    db = get_db()
-    attempt = db.execute(
-        "SELECT a.*, u.full_name, u.study_group, u.email FROM attempts a "
+def attempt_with_user(attempt_id):
+    return get_db().execute(
+        "SELECT a.*, u.full_name, u.study_group, u.email, u.gender, u.age FROM attempts a "
         "JOIN users u ON u.id = a.user_id WHERE a.id = ?", (attempt_id,)).fetchone()
-    if attempt is None:
-        abort(404)
+
+
+def attempt_answers_data(attempt):
+    db = get_db()
     rows = db.execute(
         "SELECT question_id, method_id, value FROM answers WHERE attempt_id = ?",
-        (attempt_id,)).fetchall()
+        (attempt["id"],)).fetchall()
     answers_by_method = {}
     for r in rows:
         answers_by_method.setdefault(r["method_id"], {})[r["question_id"]] = r["value"]
@@ -519,29 +576,77 @@ def admin_answers(attempt_id):
             value = method_answers[q["id"]]
             if value is None:
                 shown = "Пропущен"
+                status = "Пропущен"
             elif q["type"] == "open":
                 shown = str(value) if str(value).strip() else "—"
+                status = "Отвечен"
             else:
                 shown = next((o["label"] for o in q["options"]
                               if str(o["value"]) == str(value)), str(value))
-            q_rows.append({"text": q["text"], "answer": shown, "type": q["type"]})
+                status = "Отвечен"
+            q_rows.append({"id": q["id"], "text": q["text"], "answer": shown,
+                           "type": q["type"], "status": status})
         if q_rows:
             methods_answers.append({"method_id": mid, "title": method.title,
                                     "num": method.num, "questions": q_rows})
+    return methods_answers
+
+
+@bp.route("/admin/answers/<int:attempt_id>")
+@teacher_required
+def admin_answers(attempt_id):
+    attempt = attempt_with_user(attempt_id)
+    if attempt is None:
+        abort(404)
     return render_template("admin_answers.html", attempt=attempt,
-                           methods_answers=methods_answers)
+                           methods_answers=attempt_answers_data(attempt))
 
 
 @bp.route("/admin/export.csv")
 @teacher_required
 def admin_export():
     rows = filtered_results(request.args)
-    data = [(r["attempt_id"], r["full_name"], r["study_group"], r["finished_at"], r["title"],
+    data = [(r["attempt_id"], r["full_name"], r["gender"] or "", r["age"] if r["age"] is not None else "",
+             r["study_group"], r["finished_at"], r["title"],
              r["score"], r["max_score"], r["level"], r["status"]) for r in rows]
     return Response(
-        rows_to_csv(data, ["Попытка", "ФИО", "Группа", "Завершено", "Методика", "Балл", "Максимум", "Уровень", "Статус"]),
+        rows_to_csv(data, ["Попытка", "ФИО", "Пол", "Возраст", "Группа", "Завершено",
+                           "Методика", "Балл", "Максимум", "Уровень", "Статус"]),
         mimetype="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=results.csv"})
+
+
+@bp.route("/admin/export_answers.csv")
+@teacher_required
+def admin_export_answers():
+    rows = filtered_results(request.args)
+    data = []
+    seen = set()
+    for r in rows:
+        attempt_id = r["attempt_id"]
+        if attempt_id in seen:
+            continue
+        seen.add(attempt_id)
+        attempt = attempt_with_user(attempt_id)
+        if attempt is None:
+            continue
+        for method in attempt_answers_data(attempt):
+            method_title = f"{method['num']}. {method['title']}"
+            for q in method["questions"]:
+                data.append((
+                    attempt["id"], attempt["full_name"],
+                    attempt["gender"] or "",
+                    attempt["age"] if attempt["age"] is not None else "",
+                    attempt["study_group"], attempt["email"],
+                    attempt["finished_at"] or "",
+                    method_title, q["text"], q["answer"], q["status"],
+                ))
+    header = ["Попытка", "ФИО", "Пол", "Возраст", "Группа", "E-mail", "Завершено",
+              "Методика", "Вопрос", "Ответ", "Статус"]
+    return Response(
+        rows_to_csv(data, header),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=answers.csv"})
 
 
 @bp.route("/admin/export_matrix.csv")

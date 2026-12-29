@@ -4,6 +4,9 @@
 <section class="card">
   <h1>Инструкция по прохождению тестирования</h1>
   {% include "_general_instructions.html" %}
+  {% if method_instruction %}
+  <div class="method-instruction">{{ method_instruction }}</div>
+  {% endif %}
   <br>
   {% if block_instruction %}
   <form method="post">
